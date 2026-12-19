@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "Please cite the UATP paper if you use this work."
+title: "UATP"
+authors:
+  - family-names: Sun
+    given-names: Jintao
+  - family-names: Zhang
+    given-names: Hu
+  - family-names: Ding
+    given-names: Gangyi
+  - family-names: Zheng
+    given-names: Zhedong
+repository-code: https://github.com/JT-Sun/UATP
+preferred-citation:
+  type: article
+  title: "Uncertainty-Aware Trajectory Prediction: A Unified Framework Harnessing Positional and Semantic Uncertainties"
+  authors:
+    - family-names: Sun
+      given-names: Jintao
+    - family-names: Zhang
+      given-names: Hu
+    - family-names: Ding
+      given-names: Gangyi
+    - family-names: Zheng
+      given-names: Zhedong
+  journal: arXiv
+  year: 2026
+  doi: 10.48550/arXiv.2603.29362
+  url: https://arxiv.org/abs/2603.29362
