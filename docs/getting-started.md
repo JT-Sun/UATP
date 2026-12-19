@@ -1,16 +1,20 @@
 # Getting Started with UATP
 
-UATP uses the public MapUncertaintyPrediction tools for nuScenes preparation and backbone setup. The UATP map heads produce paired predictions, and the UATP adaptor adds positional and semantic uncertainty to the trajectory samples. The UATP commands require the corresponding research code, configurations, and checkpoints, which are pending public release.
+The public UATP implementation includes the MapTR dual-head model, its training configuration, map export, and an adaptor for nuScenes trajectories. MapUncertaintyPrediction provides the base data preparation and mapping tools.
 
 ## Environment Setup
 
-Use the following upstream revision for the base tools and configurations. Set `DATA_ROOT` to the directory that will hold nuScenes and the generated files.
+From the UATP repository, prepare the MapTR source and set `DATA_ROOT` to the directory for nuScenes and the generated files.
 
 ```bash
-git clone https://github.com/alfredgu001324/MapUncertaintyPrediction.git
-git -C MapUncertaintyPrediction checkout --detach 0a11ee4b925e4967f2f889079d4086b663d396dc
+export UATP_ROOT="$PWD"
 export BASE_ROOT="$PWD/MapUncertaintyPrediction"
+export MAPTR_ROOT="$PWD/maptr-workspace"
 export DATA_ROOT="$PWD/data"
+
+git clone https://github.com/alfredgu001324/MapUncertaintyPrediction.git "$BASE_ROOT"
+git -C "$BASE_ROOT" checkout --detach 0a11ee4b925e4967f2f889079d4086b663d396dc
+python maptr/prepare.py "$BASE_ROOT" "$MAPTR_ROOT"
 ```
 
 | Stage | Setup |
@@ -18,7 +22,7 @@ export DATA_ROOT="$PWD/data"
 | Mapping | Use the upstream Linux/CUDA environment with Python 3.8, PyTorch 1.9.1 with CUDA 11.1, and MMCV 1.4.0. The build steps cover MMDetection3D and the geometric kernel attention operator. [Mapping setup](https://github.com/alfredgu001324/MapUncertaintyPrediction/blob/0a11ee4b925e4967f2f889079d4086b663d396dc/docs/env.md#map-estimation-environment-setup) |
 | Adaptor and forecasting | Use the prediction environment with `trajdata==1.3.1` and its nuScenes dependencies. Install the corresponding HiVT or DenseTNT dependencies for the predictor being used. [Prediction setup](https://github.com/alfredgu001324/MapUncertaintyPrediction/blob/0a11ee4b925e4967f2f889079d4086b663d396dc/docs/env.md#trajectory-prediction-environment-setup) |
 
-Under `BASE_ROOT/MapTRv2_modified/`, the mapping build directories are `mmdetection3d/` and `projects/mmdet3d_plugin/maptr/modules/ops/geometric_kernel_attn/`.
+Build MMDetection3D and Geometric Kernel Attention in `$MAPTR_ROOT/mmdetection3d` and `$MAPTR_ROOT/projects/mmdet3d_plugin/maptr/modules/ops/geometric_kernel_attn` using the mapping setup above.
 
 ## Prepare the Dataset
 
@@ -84,18 +88,16 @@ mkdir -p "$DATA_ROOT"/processed/{maptr,maptrv2,stream,stream_new}
 
 ## Train and Evaluate the Mapper
 
-The upstream repository provides public training and evaluation commands for the mapping backbones. [Upstream mapping guide](https://github.com/alfredgu001324/MapUncertaintyPrediction/blob/0a11ee4b925e4967f2f889079d4086b663d396dc/docs/map.md)
-
-For a UATP MapTR run, point `data_root` to the raw dataset and the annotation paths to the corresponding caches. Set the backbone initialization path for the selected model. [Upstream data and initialization guide](https://github.com/alfredgu001324/MapUncertaintyPrediction/blob/0a11ee4b925e4967f2f889079d4086b663d396dc/docs/prepare_dataset.md)
-
-From the UATP MapTR component, set `MAPTR_CFG` to the mapper configuration, `GPUS` to the number of training GPUs, and `WORK_DIR` to the run's output directory.
+Set `UATP_MAPTR_BACKBONE` to a ResNet-50 initialization checkpoint, `GPUS` to the number of GPUs, and `WORK_DIR` to an output directory. [Upstream pretrained weights](https://github.com/alfredgu001324/MapUncertaintyPrediction/blob/0a11ee4b925e4967f2f889079d4086b663d396dc/docs/prepare_dataset.md)
 
 ```bash
+cd "$MAPTR_ROOT"
 export PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}"
+MAPTR_CFG=projects/configs/maptr/maptr_uatp.py
 bash tools/dist_train.sh "$MAPTR_CFG" "$GPUS" --work-dir "$WORK_DIR" --no-validate
 ```
 
-Set `CHECKPOINT` to the trained checkpoint that matches `MAPTR_CFG`. Export each split with its own annotation file.
+Set `CHECKPOINT` to a checkpoint from that run. Export each split with its own annotation file.
 
 ```bash
 mkdir -p "$DATA_ROOT/adaptor_files/maptr"
@@ -105,23 +107,21 @@ for split in train val; do
     --out "$DATA_ROOT/adaptor_files/maptr/mapping_results_maptr_${split}.pickle"
 done
 
-python tools/test.py "$MAPTR_CFG" "$CHECKPOINT" \
-  --cfg-options "data.test.ann_file=$DATA_ROOT/processed/maptr/nuscenes_infos_temporal_val.pkl" \
-  --eval chamfer
+python tools/test.py "$MAPTR_CFG" "$CHECKPOINT" --eval chamfer
 ```
 
-The UATP MapTR exporter stores points, class labels, sample IDs, position uncertainty (`betas_3d`), and the two heads' semantic scores (`scores_3d`, `scores_3d1`, `all_scores`, `all_scores1`) under `pts_bbox`.
+The MapTR exporter writes points, class labels, nuScenes sample tokens, positional scales in meters (`betas_3d`), selected-class probabilities from both heads (`scores_3d`, `scores_3d1`), and class-wise logits (`all_scores`, `all_scores1`) under `pts_bbox`.
 
 ## Merge Maps and Trajectories
 
 Use split-matched frame indices and ground-truth map metadata with each prediction export. The upstream adaptor guide links the index and annotation artifacts. [Adapter input files](https://github.com/alfredgu001324/MapUncertaintyPrediction/blob/0a11ee4b925e4967f2f889079d4086b663d396dc/docs/adaptor.md#necessary-files)
 
-Set `UATP_ADAPTOR` to the adaptor entry point in the corresponding UATP checkout. It joins the trajectory and prediction records by nuScenes sample identifier. The mapper's outputs and uncertainties are stored in `predicted_map`. The ground-truth map metadata is stored under `maptr_gt_map`.
+The adaptor joins trajectories and maps by nuScenes sample token. It stores the predictions and uncertainty fields in `predicted_map` and optional ground-truth map metadata under `maptr_gt_map`.
 
 ```bash
 for split in train val; do
-  python "$UATP_ADAPTOR" \
-    --version trainval --split "$split" --map_model MapTR \
+  python "$UATP_ROOT/adaptor/uatp_adaptor.py" \
+    --version trainval --split "$split" \
     --dataroot "$DATA_ROOT/nuscenes" \
     --index_file "$DATA_ROOT/adaptor_files/traj_scene_frame_full_${split}.pkl" \
     --map_file "$DATA_ROOT/adaptor_files/maptr/mapping_results_maptr_${split}.pickle" \
@@ -130,7 +130,7 @@ for split in train val; do
 done
 ```
 
-For a MapTRv2-Centerline export, pass `--centerline`, use the matching MapTRv2 exports, and save under `trj_data/maptrv2_cent/`.
+To use trajectories you have already prepared, pass `--trajectory_root` in place of `--dataroot` and `--index_file`.
 
 ### UATP Scene File Schema
 
@@ -146,22 +146,14 @@ Each `scene-*.pkl` contains one trajectory sample. `N` is the number of map elem
 | `predicted_map[k + '_betas']` | `[N, P, 2]` | Two positional uncertainty channels per point |
 | `predicted_map[k + '_scores']` | `[N]` | Mean confidence for the selected class |
 | `predicted_map[k + '_scores_deta']` | `[N]` | Semantic disagreement for the selected class |
-| `predicted_map[k + '_scores_all']` | `[N, C]` | Mean scores across map classes |
+| `predicted_map[k + '_scores_all']` | `[N, C]` | Mean logits across map classes |
 | `predicted_map[k + '_scores_deta_all']` | `[N, C]` | Semantic disagreement across map classes |
 
-The map types are `divider`, `ped_crossing`, and `boundary`, with `centerline` available in the centerline variant. The UATP HiVT loader can append the two positional uncertainty channels to the two coordinates, giving four values per lane point.
+The released MapTR adaptor uses the class order `divider`, `ped_crossing`, `boundary`.
 
 ## Train and Evaluate the Trajectory Predictor
 
-From the UATP HiVT component, set `HIVT_CHECKPOINT` to the trained `.ckpt` file. `--root` points to the directory containing the `train/` and `val/` splits for one mapper. Use `--centerline` with the centerline data in both commands.
-
-```bash
-python train.py --root "$DATA_ROOT/trj_data/maptr" --method unc --embed_dim 128
-python eval.py --root "$DATA_ROOT/trj_data/maptr" --split val \
-  --method unc --ckpt_path "$HIVT_CHECKPOINT"
-```
-
-DenseTNT consumes the split directories directly. For the matching UATP DenseTNT implementation, use the upstream nuScenes runner as a starting point. Set `--data_dir` to `trj_data/<mapper>/train/data/` and `--data_dir_for_val` to `trj_data/<mapper>/val/data/`. [DenseTNT runner options](https://github.com/alfredgu001324/MapUncertaintyPrediction/blob/0a11ee4b925e4967f2f889079d4086b663d396dc/DenseTNT_modified/train_and_eval.sh)
+A predictor can read the merged split directories using the scene schema above. The upstream repository provides setup and entry points for the HiVT and DenseTNT backbones. [Upstream forecasting guide](https://github.com/alfredgu001324/MapUncertaintyPrediction/blob/0a11ee4b925e4967f2f889079d4086b663d396dc/docs/trj.md)
 
 ## Visualize the Results
 

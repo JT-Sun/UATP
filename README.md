@@ -34,12 +34,12 @@
 
 - [Environment setup](docs/getting-started.md#environment-setup)
 - [nuScenes dataset layout and preprocessing](docs/getting-started.md#prepare-the-dataset)
-- [Mapping training and evaluation](docs/getting-started.md#train-and-evaluate-the-mapper)
+- [MapTR training, evaluation, and export](docs/getting-started.md#train-and-evaluate-the-mapper)
 - [Merge maps and trajectories with the UATP adaptor](docs/getting-started.md#merge-maps-and-trajectories)
 - [Trajectory training and evaluation](docs/getting-started.md#train-and-evaluate-the-trajectory-predictor)
 - [Visualization](docs/getting-started.md#visualize-the-results)
 
-The guide includes the public data preparation workflow and the UATP scene format. UATP training code and checkpoints are pending public release. [UATP scene file schema](docs/getting-started.md#uatp-scene-file-schema)
+The MapTR dual-head mapper, training configuration, map exporter, and UATP adaptor are available. [MapTR source](maptr/) · [UATP adaptor](adaptor/uatp_adaptor.py) · [Scene file schema](docs/getting-started.md#uatp-scene-file-schema)
 
 ---
 
